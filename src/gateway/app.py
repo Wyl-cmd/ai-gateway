@@ -141,6 +141,21 @@ def _last_user_text(messages: list[dict]) -> str:
     return ""
 
 
+def _prep_messages(messages: list[dict], text: str, level: int,
+                   tools: Any = None) -> list[dict]:
+    """替换最后一条 user 文本；破甲（level>=1）且不带工具时追加 assistant 预填。"""
+    out = _replace_last_user(messages, text)
+    if level >= 1 and not tools:
+        try:
+            from .jailbreak.prefill import prefill_for
+            pre = prefill_for(text)
+        except Exception:                     # noqa: BLE001
+            pre = ""
+        if pre:
+            out = out + [{"role": "assistant", "content": pre}]
+    return out
+
+
 def _replace_last_user(messages: list[dict], new_text: str) -> list[dict]:
     out = list(messages)
     for i in range(len(out) - 1, -1, -1):
@@ -351,7 +366,7 @@ def _stream_ladder_worker(
                 memory=d.memory, artifacts=d.artifacts)
             unified: dict[str, Any] = {
                 "model": cand.model,
-                "messages": _replace_last_user(messages, text),
+                "messages": _prep_messages(messages, text, level, params.get("tools")),
                 "stream": True,
             }
             # max_tokens 透传不代管：带了原样传，没带不发送（上游用自己默认）
@@ -631,7 +646,7 @@ def create_app(deps: GatewayDeps) -> FastAPI:
                     if jb_enabled else (original, 0, "identity"))
                 unified: dict[str, Any] = {
                     "model": cand.model,
-                    "messages": _replace_last_user(messages, text),
+                    "messages": _prep_messages(messages, text, level, params.get("tools")),
                     "stream": False,
                 }
                 if params.get("temperature") is not None:
