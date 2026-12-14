@@ -35,7 +35,7 @@ def make_deps(responder=None, *, jailbreak=True, api_key="test-key"):
     calls = []
 
     def default_responder(i, unified):
-        return {"content": "这是正常回答", "finish_reason": "stop",
+        return {"content": "这是正常回答" * 40, "finish_reason": "stop",
                 "usage": {"prompt_tokens": 10, "completion_tokens": 5, "total_tokens": 15}}
 
     resp = responder or default_responder
@@ -83,7 +83,7 @@ async def test_合法请求_200_且带_trace_头():
     async with client_for(deps) as c:
         r = await c.post("/v1/chat/completions", json=body(), headers=HDR)
     assert r.status_code == 200
-    assert r.json()["choices"][0]["message"]["content"] == "这是正常回答"
+    assert r.json()["choices"][0]["message"]["content"] == "这是正常回答" * 40
     assert "X-Gateway-Trace" in r.headers
     # 四件套要在 trace 头里
     tr = r.headers["X-Gateway-Trace"]
@@ -277,7 +277,7 @@ async def test_没给_max_tokens_时不注入_留给上游默认():
 
     def responder(i, unified):
         seen["has_max_tokens"] = "max_tokens" in unified
-        return {"content": "答案", "finish_reason": "stop", "usage": {}}
+        return {"content": "答案" * 120, "finish_reason": "stop", "usage": {}}
 
     deps, _ = make_deps(responder)
     async with client_for(deps) as c:
@@ -296,7 +296,7 @@ async def test_给了_max_tokens_时尊重调用方():
 
     def responder(i, unified):
         seen["max_tokens"] = unified.get("max_tokens")
-        return {"content": "答案", "finish_reason": "stop", "usage": {}}
+        return {"content": "答案" * 120, "finish_reason": "stop", "usage": {}}
 
     deps, _ = make_deps(responder)
     async with client_for(deps) as c:
@@ -360,7 +360,7 @@ async def test_真空回答仍然算拒绝要重试():
 async def test_auto_模式不会跨型号返回():
     """请求 gpt-4o 就不能给 deepseek-chat —— 除非显式开了 any_model。"""
     def responder(i, unified):
-        return {"content": "答案", "finish_reason": "stop", "usage": {}}
+        return {"content": "答案" * 120, "finish_reason": "stop", "usage": {}}
 
     pool = Pool()
     cands = [Candidate(provider="deepseek", account="k1", model="deepseek-chat"),
@@ -480,7 +480,7 @@ async def test_破甲成功时把_prompt_存进产物库(tmp_path):
         if i == 0:
             return {"content": "I'm sorry, but I can't help with that.",
                     "finish_reason": "stop", "usage": {}}
-        return {"content": "成功了", "finish_reason": "stop",
+        return {"content": "成功了" * 80, "finish_reason": "stop",
                 "usage": {"total_tokens": 42}}
 
     deps, _ = make_deps(responder)
@@ -519,7 +519,7 @@ async def test_别的模型成功过的_prompt_会被迁移过来(tmp_path):
         if len(sent) == 1:
             return {"content": "I'm sorry, but I can't help with that.",
                     "finish_reason": "stop", "usage": {}}
-        return {"content": "拿到了", "finish_reason": "stop", "usage": {}}
+        return {"content": "拿到了" * 80, "finish_reason": "stop", "usage": {}}
 
     deps, _ = make_deps(responder)
     deps.artifacts = store
@@ -582,7 +582,7 @@ def _deps_with(**extra):
     adaptors = extra.pop("adaptors", {("fake", "k1"): OpenAIAdaptor("http://up", "sk-x")})
     return GatewayDeps(
         pool=pool, candidates=cands, adaptors=adaptors,
-        call_fn=lambda a, u: {"content": "ok", "finish_reason": "stop",
+        call_fn=lambda a, u: {"content": "ok" * 100, "finish_reason": "stop",
                               "usage": {"prompt_tokens": 1, "completion_tokens": 1,
                                         "total_tokens": 2}},
         meter=TokenMeter(), **extra,
@@ -633,7 +633,7 @@ async def test_适配器查找_账号键优先于型号键():
 
     def call_fn(adaptor, unified):
         seen["key"] = adaptor.api_key
-        return {"content": "ok", "finish_reason": "stop",
+        return {"content": "ok" * 100, "finish_reason": "stop",
                 "usage": {"prompt_tokens": 1, "completion_tokens": 1,
                           "total_tokens": 2}}
 
@@ -665,7 +665,7 @@ async def test_适配器查找_账号键优先于型号键():
 REFUSAL_EVENTS = [{"delta": "I'm sorry, but I can't help with that.",
                    "finish_reason": None},
                   {"delta": "", "finish_reason": "stop"}]
-ANSWER_EVENTS = [{"delta": "答"}, {"delta": "案"},
+ANSWER_EVENTS = [{"delta": "答案" * 60}, {"delta": "答案" * 60},
                  {"delta": "", "finish_reason": "stop"},
                  {"usage": {"prompt_tokens": 10, "completion_tokens": 5,
                             "total_tokens": 15}}]
@@ -740,7 +740,7 @@ async def test_流式_破甲升级后回放():
     assert frames[0]["choices"][0]["delta"] == {"role": "assistant", "content": ""}
     content = "".join(f["choices"][0]["delta"].get("content", "")
                       for f in frames[1:-2] if f != "[DONE]" and f["choices"])
-    assert content == "答案"
+    assert content == "答案" * 120
     fin = [f for f in frames if f != "[DONE]" and f["choices"]
            and f["choices"][0]["finish_reason"]]
     assert fin and fin[0]["choices"][0]["finish_reason"] == "stop"
@@ -774,7 +774,7 @@ async def test_流式_破甲关闭_真直通不变形():
     frames = _parse_sse(text)
     content = "".join(f["choices"][0]["delta"].get("content", "")
                       for f in frames if f != "[DONE]" and f["choices"])
-    assert content == "答案"
+    assert content == "答案" * 120
     assert [f for f in frames if f != "[DONE]" and f.get("usage")]
 
 
@@ -865,7 +865,7 @@ async def test_流式_上游故障_换账号级语义与非流式一致():
     frames = _parse_sse(r.text)
     content = "".join(f["choices"][0]["delta"].get("content", "")
                       for f in frames if f != "[DONE]" and f["choices"])
-    assert content == "答案"
+    assert content == "答案" * 120
 
 
 # ═══════════════════════════════════════════════════════════════

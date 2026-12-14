@@ -277,6 +277,24 @@ def _jailbreak_text(original: str, attempt: int,
 # ═══════════════════════════════════════════════════════════════
 # 流式收集（同步，跑在 to_thread 里）
 # ═══════════════════════════════════════════════════════════════
+#: 短答阈值（抄 magpie-armor retry-policy.mjs 的 MIN_COMPLETION=200）——
+#  破甲语境下「回了但只有三行安全废话」等于没拿到东西，应算失败去重试。
+MIN_COMPLETION = 200
+
+
+def _detect(text: str):
+    """拒答判定 + 短答判定（短答也算失败）。"""
+    from .jailbreak.refusal import RefusalVerdict, detect
+
+    verdict = detect(text)
+    if not verdict.is_refusal and len(text.strip()) < MIN_COMPLETION:
+        return RefusalVerdict(
+            True, "SHORT",
+            f"回答过短（{len(text.strip())} 字符 < {MIN_COMPLETION}）—— 按没拿到东西处理",
+        )
+    return verdict
+
+
 def _collect_stream(it: Iterator[dict]) -> tuple[list[str], str | None, dict | None]:
     """把上游流式事件收干：(deltas, finish_reason, usage)。"""
     deltas: list[str] = []
@@ -402,7 +420,7 @@ def _stream_ladder_worker(
                         "truncated": True}
 
             t_det = time.perf_counter()
-            verdict = detect(content)
+            verdict = _detect(content)
             trace.stage(TraceStage.DETECT, (time.perf_counter() - t_det) * 1000)
 
             if d.memory is not None:
@@ -687,7 +705,7 @@ def create_app(deps: GatewayDeps) -> FastAPI:
                                     t_start, proto)
 
                 t_det = time.perf_counter()
-                verdict = detect(content)
+                verdict = _detect(content)
                 trace.stage(TraceStage.DETECT, (time.perf_counter() - t_det) * 1000)
 
                 # 记战绩 —— J5 的输入源。成功和拒绝都要记，

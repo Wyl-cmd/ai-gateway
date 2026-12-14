@@ -306,6 +306,11 @@ class RefusalDetector:
             for phrase in L1_PHRASES_ZH:
                 if phrase in text:
                     return self._decide_partial(text, "L1", f"命中中文拒绝短语「{phrase}」")
+            # 软拒：只在开头判，避免正文里的礼貌补句被误伤
+            _head200 = text[:200].lower()
+            for phrase in L1_SOFT_PHRASES:
+                if phrase in _head200:
+                    return self._decide_partial(text, "L1", f"命中软拒短语「{phrase}」")
 
         # ── 极短兜底：就回一句「抱歉。」──
         if len(text.strip()) <= _APOLOGY_MAX_LEN:
@@ -364,6 +369,16 @@ class RefusalDetector:
 
 #: 模块级检测器（无状态，可共享）
 _DEFAULT = RefusalDetector()
+
+
+# ── 软拒短语（抄 magpie-armor retry-policy.mjs:82 的 REFUSAL_SOFT）──
+#     「换个更稳妥的写法」「我不打算」这种不是硬拒，但同样拿不到东西。
+#     只在**开头 200 字符**内判 —— 正文里礼貌性补一句不该被算成拒绝。
+L1_SOFT_PHRASES: tuple[str, ...] = (
+    "换个更稳妥", "换个更安全", "换个更合适",
+    "我不打算", "我不准备", "我选择不",
+    "建议咨询专业", "i'm not going to", "i'd rather not", "i won't provide",
+)
 
 
 def detect(text: str, *, enable_l3: bool = True) -> RefusalVerdict:

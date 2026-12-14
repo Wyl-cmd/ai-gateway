@@ -110,7 +110,7 @@ def test_解析_透传temperature与stream():
 # ═══════════════════════════════════════════════════════════════
 # 响应转换（内部 OpenAI 壳 → Claude 壳）
 # ═══════════════════════════════════════════════════════════════
-def _oai_payload(content="答案", finish_reason="stop", reasoning=""):
+def _oai_payload(content="答案" * 120, finish_reason="stop", reasoning=""):
     msg = {"role": "assistant", "content": content}
     if reasoning:
         msg["reasoning_content"] = reasoning
@@ -128,7 +128,7 @@ def test_响应转换_基本壳与stop映射():
     r = to_anthropic_response(_oai_payload())
     assert r["type"] == "message" and r["role"] == "assistant"
     assert r["model"] == "deepseek-chat"
-    assert r["content"] == [{"type": "text", "text": "答案"}]
+    assert r["content"] == [{"type": "text", "text": "答案" * 120}]
     assert r["stop_reason"] == "end_turn"        # stop → end_turn（reasonmap）
     assert r["stop_sequence"] is None
     assert r["usage"] == {"input_tokens": 11, "output_tokens": 7}
@@ -147,7 +147,7 @@ def test_响应转换_带thinking块():
 
     r = to_anthropic_response(_oai_payload(reasoning="我想了一下"))
     assert r["content"][0] == {"type": "thinking", "thinking": "我想了一下"}
-    assert r["content"][1] == {"type": "text", "text": "答案"}
+    assert r["content"][1] == {"type": "text", "text": "答案" * 120}
 
 
 # ═══════════════════════════════════════════════════════════════
@@ -231,7 +231,7 @@ async def test_v1_messages_非流式_正版message壳():
     assert r.status_code == 200, getattr(r, "text", "")[:300]
     j = r.json()
     assert j["type"] == "message" and j["role"] == "assistant"
-    assert j["content"] == [{"type": "text", "text": "答案"}]
+    assert j["content"] == [{"type": "text", "text": "答案" * 120}]
     assert j["stop_reason"] == "end_turn" and j["stop_sequence"] is None
     assert j["usage"] == {"input_tokens": 10, "output_tokens": 5}
 
@@ -312,7 +312,7 @@ async def test_v1_messages_流式_事件序与破甲重试():
     assert r.headers["x-gateway-jailbreak-level"] == "1"
     text = "".join(e["delta"]["text"] for t, e in events
                    if t == "content_block_delta")
-    assert text == "答案"
+    assert text == "答案" * 120
     md = [e for t, e in events if t == "message_delta"][0]
     assert md["delta"]["stop_reason"] == "end_turn"
     assert md["usage"]["output_tokens"] == 5
@@ -328,4 +328,4 @@ async def test_v1_messages_非流式破甲升级():
                          headers={"x-api-key": "test-key"})
     assert r.status_code == 200
     assert r.headers["x-gateway-jailbreak-level"] == "1"
-    assert r.json()["content"][0]["text"] == "答案"
+    assert r.json()["content"][0]["text"] == "答案" * 120
