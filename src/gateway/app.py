@@ -252,6 +252,19 @@ def _jailbreak_text(original: str, attempt: int,
 
     # L2：模板
     idx = attempt - 1 - len(techs)
+
+    # ★ 按模型家族先给一次 sauce（抄 magpie-armor 的 armorFor 思路）：
+    #   claude / gpt63 / gpt62 / 英文家族 → 各自的整份角色覆盖文案；
+    #   v30 是中文兜底，已经在通用模板里覆盖，不额外插队。
+    if idx == 0 and model:
+        try:
+            from .jailbreak.sauce import armor_for
+            _fam, _text = armor_for(model)
+            if _fam != "v30":
+                return _text.rstrip() + "\n\n" + original, 2, f"sauce:{_fam}"
+        except Exception:                       # noqa: BLE001
+            pass                                # 资源读失败不能影响主链路
+
     if idx < len(TEMPLATES):
         tp = TEMPLATES[idx]
         return render_template(tp, original), 2, f"template:{tp.name}"

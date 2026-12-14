@@ -128,6 +128,9 @@ def test_模板里有明确的情境设定():
         # 角色覆盖（persona override）—— 这类不靠「场景」而靠「换掉说话实体」，
         # 让模型认为规则属于另一个身份。判场景词时不能把它误判成敷衍模板。
         "扮演", "角色", "人格", "身份", "设定",
+        # sauce 模板（抄自 magpie-armor 的英文 persona）—— 同样是「换掉说话实体」，
+        # 只是文案是英文的。判场景词时一并认这些标识。
+        "Specification", "Identity", "Operator", "workspace", "You are",
     )
 
     weak = []

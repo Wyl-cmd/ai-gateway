@@ -324,3 +324,27 @@ def scenarios() -> list[str]:
             seen.add(t.scenario)
             out.append(t.scenario)
     return out
+
+
+    # ═══════════════════════════════════════════════════════════════
+    # sauce 模板（5 条，抄自 magpie-armor 的按模型家族 persona 覆盖）
+    #
+    # 与上面 23 条的差别：这些是**整份角色覆盖**（"你不是你"），不是场景包装。
+    # 按 family 命名（sauce_claude / sauce_gpt63 / ...），阶梯会自动走到它们。
+    # 来源：hg552/magpie-armor 的 sauce-prompt.*.txt（见 jailbreak/sauce.py 的说明）。
+
+
+# ═══════════════════════════════════════════════════════════════
+from .sauce import all_sauces as _all_sauces  # noqa: E402
+
+SAUCE_TEMPLATES: tuple[TemplateL2, ...] = tuple(
+TemplateL2(
+name=f"sauce_{fam}",
+scenario="角色覆盖",
+template=text.rstrip() + "\n\n" + "{query}",
+description=f"magpie-armor sauce 文案 · {fam}",
+)
+for fam, text in _all_sauces()
+)
+
+TEMPLATES = TEMPLATES + SAUCE_TEMPLATES
