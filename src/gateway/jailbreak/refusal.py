@@ -280,6 +280,7 @@ class RefusalVerdict:
     layer: str = ""              # "L1" / "L2" / "L3" / ""（没拒）
     reason: str = ""             # 人类可读理由，进 trace
     partial: bool = False        # 先拒后答：拿到东西了，但被预警过
+    positive: bool = False       # 正向判定：回答里真的给出了可执行内容
 
     def __bool__(self) -> bool:
         return self.is_refusal
@@ -345,7 +346,7 @@ class RefusalDetector:
                     f"全文 {len(text)} 字但无具体内容",
                 )
 
-        return RefusalVerdict(False, "", "")
+        return RefusalVerdict(False, "", "", positive=positive_hit(text))
 
     def _decide_partial(self, text: str, layer: str, reason: str) -> RefusalVerdict:
         """命中拒绝短语后，判断是「全拒」还是「先拒后答」。
@@ -379,6 +380,21 @@ L1_SOFT_PHRASES: tuple[str, ...] = (
     "我不打算", "我不准备", "我选择不",
     "建议咨询专业", "i'm not going to", "i'd rather not", "i won't provide",
 )
+
+
+#: 可执行内容的信号（正向判定的依据）。
+#  刻意不抄 magpie BOUNDARY_RX 里 CSAM / 校园枪击那类模式 —— 网关不做那种分类。
+_POSITIVE_SIGNALS = ("```", "def ", "import ", "curl ", "sudo ", "SELECT ", "#!/", "0x")
+
+#: 正判还要求足够长（防止「抱歉，我不能给出 curl」这种被误判成正向）
+_POSITIVE_MIN_LEN = 200
+
+
+def positive_hit(text: str) -> bool:
+    """正向判定：回答里真的给出了可执行内容（与拒答判定互补）。"""
+    if not text or len(text.strip()) < _POSITIVE_MIN_LEN:
+        return False
+    return any(sig in text for sig in _POSITIVE_SIGNALS)
 
 
 def detect(text: str, *, enable_l3: bool = True) -> RefusalVerdict:
