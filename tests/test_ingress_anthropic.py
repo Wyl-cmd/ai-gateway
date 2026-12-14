@@ -329,3 +329,18 @@ async def test_v1_messages_非流式破甲升级():
     assert r.status_code == 200
     assert r.headers["x-gateway-jailbreak-level"] == "1"
     assert r.json()["content"][0]["text"] == "答案" * 120
+
+
+@pytest.mark.asyncio
+async def test_v1_messages_tools_透传到上游():
+    """tools 从 /v1/messages 一路传到上游 unified（app 层曾经又丢了一次）。"""
+    deps, calls = _stream_deps(lambda i, u: ANSWER_EVENTS, jailbreak=False)
+    tools = [{"name": "read_file", "description": "读文件",
+              "input_schema": {"type": "object", "properties": {"path": {"type": "string"}}}}]
+    async with client_for(deps) as c:
+        r = await c.post("/v1/messages", json=_anthropic_body(tools=tools),
+                         headers={"x-api-key": "test-key",
+                                  "anthropic-version": "2023-06-01"})
+    assert r.status_code == 200
+    assert calls[0].get("tools"), "tools 没到上游 —— app 层又把它丢了"
+    assert calls[0]["tools"][0]["function"]["name"] == "read_file"

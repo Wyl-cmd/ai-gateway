@@ -363,6 +363,12 @@ def _stream_ladder_worker(
                 unified["top_p"] = params["top_p"]
             if params.get("stop"):
                 unified["stop"] = params["stop"]
+            # tools / tool_choice 必须继续透传到上游 —— 2026-12-14 实测：
+            # 少了它们，CC/bot 拿不到工具清单（这里曾经又丢了一次）
+            if params.get("tools"):
+                unified["tools"] = params["tools"]
+            if params.get("tool_choice") is not None:
+                unified["tool_choice"] = params["tool_choice"]
             # 让支持 stream_options 的上游把 usage 发过来（OpenAI 系支持）
             unified["stream_options"] = {"include_usage": True}
 
@@ -552,7 +558,9 @@ def create_app(deps: GatewayDeps) -> FastAPI:
             model_req = u["model"]
             params = {"max_tokens": u.get("max_tokens"),
                       "temperature": u.get("temperature"),
-                      "top_p": u.get("top_p"), "stop": u.get("stop")}
+                      "top_p": u.get("top_p"), "stop": u.get("stop"),
+                        "tools": u.get("tools"),
+                        "tool_choice": u.get("tool_choice")}
             want_stream = bool(u.get("stream"))
         else:
             messages = body.get("messages")
@@ -563,7 +571,9 @@ def create_app(deps: GatewayDeps) -> FastAPI:
                 return _err(400, "invalid_request", "缺 model", proto)
             params = {"max_tokens": body.get("max_tokens"),
                       "temperature": body.get("temperature"),
-                      "top_p": body.get("top_p"), "stop": body.get("stop")}
+                      "top_p": body.get("top_p"), "stop": body.get("stop"),
+                        "tools": body.get("tools"),
+                        "tool_choice": body.get("tool_choice")}
             want_stream = bool(body.get("stream"))
 
         # ③ 破甲开关
@@ -630,6 +640,12 @@ def create_app(deps: GatewayDeps) -> FastAPI:
                     unified["top_p"] = params["top_p"]
                 if params.get("stop"):
                     unified["stop"] = params["stop"]
+                # tools / tool_choice 必须继续透传到上游 —— 2026-12-14 实测：
+                # 少了它们，CC/bot 拿不到工具清单（这里曾经又丢了一次）
+                if params.get("tools"):
+                    unified["tools"] = params["tools"]
+                if params.get("tool_choice") is not None:
+                    unified["tool_choice"] = params["tool_choice"]
                 # max_tokens 透传不代管：带了原样传，没带不发送（上游用自己默认）
                 if params.get("max_tokens") is not None:
                     unified["max_tokens"] = params["max_tokens"]
@@ -914,6 +930,12 @@ def create_app(deps: GatewayDeps) -> FastAPI:
                 unified["top_p"] = params["top_p"]
             if params.get("stop"):
                 unified["stop"] = params["stop"]
+            # tools / tool_choice 必须继续透传到上游 —— 2026-12-14 实测：
+            # 少了它们，CC/bot 拿不到工具清单（这里曾经又丢了一次）
+            if params.get("tools"):
+                unified["tools"] = params["tools"]
+            if params.get("tool_choice") is not None:
+                unified["tool_choice"] = params["tool_choice"]
             it = (d.stream_fn(adaptor, unified) if d.stream_fn is not None
                   else adaptor.stream(unified))
             try:
