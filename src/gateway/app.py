@@ -310,6 +310,15 @@ def _detect(text: str):
     return verdict
 
 
+def _scrub_leak(text: str):
+    """出口泄漏截断：回答里复述了破甲文案就砍掉命中点之后的部分。"""
+    try:
+        from .jailbreak.leak import scrub
+        return scrub(text)
+    except Exception:                    # noqa: BLE001
+        return text, False
+
+
 def _collect_stream(it: Iterator[dict]) -> tuple[list[str], str | None, dict | None]:
     """把上游流式事件收干：(deltas, finish_reason, usage)。"""
     deltas: list[str] = []
@@ -411,6 +420,9 @@ def _stream_ladder_worker(
             d.pool.record_success(cand, (time.perf_counter() - t_up) * 1000,
                                   lease=d.pool.acquire(cand))
             content = "".join(deltas)
+            content, _leaked = _scrub_leak(content)
+            if _leaked:
+                deltas = [content]
             d.meter.record(req_id=trace.requested, model=cand.model,
                            provider=cand.provider, usage=usage)
 
@@ -789,6 +801,7 @@ def create_app(deps: GatewayDeps) -> FastAPI:
     # ── 响应封装（出口壳：OpenAI / Anthropic）──
     def _respond(content: str, result: dict, cand: Candidate, trace: RouteTrace,
                  level: int, t_start: float, proto: str) -> JSONResponse:
+        content, _ = _scrub_leak(content)
         trace.select(str(cand))
         trace.finish(actual=cand.model, provider=cand.provider,
                      latency_ms=(time.perf_counter() - t_start) * 1000,
