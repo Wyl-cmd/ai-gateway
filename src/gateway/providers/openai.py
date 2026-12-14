@@ -41,6 +41,9 @@ class OpenAIAdaptor(Adaptor):
             # 不取它会出两个问题：① 用户看不到模型想了什么
             # ② max_tokens 小的时候 content 为空，被上层误判成「拒绝」
             "reasoning": msg.get("reasoning_content") or msg.get("reasoning") or "",
+            # tool_calls 必须带出 —— 丢了它，上游回的「要调工具」会被上层当成
+            # 空回答/拒绝，破甲阶梯随即改写 prompt 打断工具循环（2026-12-14 实测）
+            "tool_calls": msg.get("tool_calls") or [],
             "finish_reason": c0.get("finish_reason"),
             "usage": {
                 "prompt_tokens": usage.get("prompt_tokens", 0),

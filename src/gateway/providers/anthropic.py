@@ -44,6 +44,25 @@ class AnthropicAdaptor(Adaptor):
             out["temperature"] = unified["temperature"]
         if unified.get("top_p") is not None:
             out["top_p"] = unified["top_p"]
+        tools = unified.get("tools")
+        if tools:
+            out["tools"] = [
+                {
+                    "name": (t.get("function") or {}).get("name", ""),
+                    "description": (t.get("function") or {}).get("description", ""),
+                    "input_schema": (t.get("function") or {}).get("parameters")
+                                    or {"type": "object", "properties": {}},
+                }
+                for t in tools
+            ]
+        tc = unified.get("tool_choice")
+        if tc in ("auto", "none"):
+            out["tool_choice"] = tc
+        elif tc == "required":
+            out["tool_choice"] = {"type": "any"}
+        elif isinstance(tc, dict) and tc.get("type") == "function":
+            out["tool_choice"] = {"type": "tool",
+                                  "name": (tc.get("function") or {}).get("name", "")}
         if unified.get("stop"):
             sp = unified["stop"]
             out["stop_sequences"] = [sp] if isinstance(sp, str) else list(sp)

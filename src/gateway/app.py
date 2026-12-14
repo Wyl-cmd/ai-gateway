@@ -362,6 +362,13 @@ def _stream_ladder_worker(
             d.meter.record(req_id=trace.requested, model=cand.model,
                            provider=cand.provider, usage=usage)
 
+            # ★ 工具调用响应直接算成功 —— content 为空是 tool_calls 的正常形态。
+            #   送进 detect() 会被判成拒答，阶梯随即改写 prompt，打断客户端工具循环
+            if fr == "tool_calls":
+                return {"ok": True, "cand": cand, "level": level, "deltas": deltas,
+                        "content": content, "finish_reason": fr, "usage": usage,
+                        "truncated": False}
+
             # 截断（length + 空内容）= 没想完，不是拒绝 —— 不烧重试
             if not content.strip() and fr == "length":
                 trace.add_error(
@@ -636,6 +643,11 @@ def create_app(deps: GatewayDeps) -> FastAPI:
                     return _respond(content, result, cand, trace, level,
                                     t_start, proto)
 
+                # ★ 上游回了 tool_calls → 直接算成功，不进拒答阶梯（同上）
+                if result.get("tool_calls") or result.get("finish_reason") == "tool_calls":
+                    return _respond(content, result, cand, trace, level,
+                                    t_start, proto)
+
                 # 被 max_tokens 截断时 content 为空 —— 这是**长度不够**，不是拒绝。
                 # 重试同一个 max_tokens 只会再空一次，白烧 6 次请求。
                 # 实测踩到：deepseek-flash 是思考模型，20 个 token 全花在
@@ -721,6 +733,11 @@ def create_app(deps: GatewayDeps) -> FastAPI:
                      source="auto_route" if deps.mode == "auto" else deps.policy)
 
         payload = _to_openai_shape(content, result.get("finish_reason"), cand.model)
+        # tool_calls 必须进响应壳，否则客户端（CC / bot）看不到「模型要调工具」
+        _tc = result.get("tool_calls") or []
+        if _tc:
+            payload["choices"][0]["message"]["tool_calls"] = _tc
+            payload["choices"][0]["finish_reason"] = "tool_calls"
         # 思考过程也带上 —— 前端/CLI 可以选择显示，不显示也不能丢
         if result.get("reasoning"):
             payload["choices"][0]["message"]["reasoning_content"] = result["reasoning"]

@@ -69,6 +69,90 @@ def _blocks_text(content: Any, where: str) -> str:
     return "\n".join(p for p in parts if p)
 
 
+def _assistant_blocks(blocks: Any, where: str) -> tuple[list[str], list[dict]]:
+    """assistant 的块数组 → (文本片段, OpenAI tool_calls)。"""
+    texts: list[str] = []
+    calls: list[dict] = []
+    for b in blocks:
+        if not isinstance(b, dict):
+            raise ValueError(f"{where} 里出现了不是对象的块")
+        bt = b.get("type")
+        if bt == "text":
+            texts.append(str(b.get("text", "")))
+        elif bt == "tool_use":
+            calls.append({
+                "id": str(b.get("id") or ""),
+                "type": "function",
+                "function": {
+                    "name": str(b.get("name") or ""),
+                    # OpenAI 的 arguments 是 JSON 字符串，Anthropic 的 input 是对象
+                    "arguments": json.dumps(b.get("input") or {}, ensure_ascii=False),
+                },
+            })
+        else:
+            raise ValueError(f"{where}: 暂不支持 {bt} 块（assistant 只支持 text / tool_use）")
+    return texts, calls
+
+
+def _user_blocks(blocks: Any, where: str) -> tuple[list[dict], str]:
+    """user 的块数组 → (role=tool 消息列表, 其余文本)。"""
+    tool_msgs: list[dict] = []
+    texts: list[str] = []
+    for b in blocks:
+        if not isinstance(b, dict):
+            raise ValueError(f"{where} 里出现了不是对象的块")
+        bt = b.get("type")
+        if bt == "text":
+            texts.append(str(b.get("text", "")))
+        elif bt == "tool_result":
+            c = b.get("content")
+            if isinstance(c, str):
+                txt = c
+            elif isinstance(c, list):
+                txt = "\n".join(str(x.get("text", "")) for x in c if isinstance(x, dict))
+            else:
+                txt = "" if c is None else json.dumps(c, ensure_ascii=False)
+            tool_msgs.append({"role": "tool",
+                              "tool_call_id": str(b.get("tool_use_id") or ""),
+                              "content": txt})
+        else:
+            # tool_use 出现在 user 里属于语义非法，一并拒绝（与旧行为一致）
+            raise ValueError(f"{where}: 暂不支持 {bt} 块（user 只支持 text / tool_result）")
+    return tool_msgs, "\n".join(t for t in texts if t)
+
+
+def _openai_tools(tools: Any) -> list[dict]:
+    """Anthropic tools（name + input_schema）→ OpenAI tools（function 包装）。"""
+    if not isinstance(tools, list):
+        raise ValueError("tools 必须是数组")
+    out: list[dict] = []
+    for t in tools:
+        if not isinstance(t, dict) or not t.get("name"):
+            raise ValueError("tools 每一项必须有 name")
+        out.append({
+            "type": "function",
+            "function": {
+                "name": str(t["name"]),
+                "description": str(t.get("description") or ""),
+                "parameters": t.get("input_schema") or {"type": "object", "properties": {}},
+            },
+        })
+    return out
+
+
+def _openai_tool_choice(tc: Any) -> Any:
+    """Anthropic tool_choice → OpenAI tool_choice；None 表示不写这个字段。"""
+    if tc is None:
+        return None
+    if tc in ("auto", "none"):
+        return tc
+    if tc == "any":
+        return "required"
+    if isinstance(tc, dict) and tc.get("type") == "tool":
+        return {"type": "function", "function": {"name": str(tc.get("name") or "")}}
+    return None
+
+
 def parse_messages_request(body: dict) -> dict:
     """Claude /v1/messages 请求体 → 内部统一格式（OpenAI 形 messages）。
 
@@ -103,10 +187,19 @@ def parse_messages_request(body: dict) -> dict:
             raise ValueError(f"messages 里出现了不支持的 role: {role!r}")
         content = m.get("content")
         if isinstance(content, str):
-            text = content
+            out["messages"].append({"role": role, "content": content})
+            continue
+        if role == "assistant":
+            texts, calls = _assistant_blocks(content or [], "messages[assistant]")
+            msg: dict[str, Any] = {"role": "assistant", "content": "\n".join(t for t in texts if t)}
+            if calls:
+                msg["tool_calls"] = calls
+            out["messages"].append(msg)
         else:
-            text = _blocks_text(content or [], f"messages[{role}]")
-        out["messages"].append({"role": role, "content": text})
+            tool_msgs, text = _user_blocks(content or [], "messages[user]")
+            out["messages"].extend(tool_msgs)
+            if text or not tool_msgs:
+                out["messages"].append({"role": "user", "content": text})
 
     if body.get("stop_sequences"):
         out["stop"] = list(body["stop_sequences"])
@@ -114,6 +207,13 @@ def parse_messages_request(body: dict) -> dict:
         out["temperature"] = body["temperature"]
     if body.get("top_p") is not None:
         out["top_p"] = body["top_p"]
+    # 工具清单必须原样带下去 —— 丢了它，代理类客户端（CC / bot）拿不到 tools，
+    # 模型只能凭空演「假工具调用」。这是 2026-12-14 实测确认的问题。
+    if body.get("tools"):
+        out["tools"] = _openai_tools(body["tools"])
+    tc = _openai_tool_choice(body.get("tool_choice"))
+    if tc is not None:
+        out["tool_choice"] = tc
     out["stream"] = bool(body.get("stream"))
     return out
 
@@ -134,7 +234,28 @@ def to_anthropic_response(payload: dict) -> dict:
     if reasoning:
         content.append({"type": "thinking", "thinking": reasoning})
     text = msg.get("content") or ""
-    content.append({"type": "text", "text": text})
+    tool_calls = msg.get("tool_calls") or []
+    for tc in tool_calls:
+        fn = tc.get("function") or {}
+        raw_args = fn.get("arguments")
+        try:
+            if isinstance(raw_args, str) and raw_args.strip():
+                args = json.loads(raw_args)
+            elif isinstance(raw_args, dict):
+                args = raw_args
+            else:
+                args = {}
+        except (json.JSONDecodeError, TypeError):
+            args = {"_raw": raw_args}          # 参数坏了也不能崩，原样留证
+        content.append({
+            "type": "tool_use",
+            "id": str(tc.get("id") or ""),
+            "name": str(fn.get("name") or ""),
+            "input": args,
+        })
+    # 只有工具调用时不要塞空 text 块（Anthropic 侧 content 只含 tool_use 是正常形态）
+    if text or not content:
+        content.append({"type": "text", "text": text})
 
     fr = c0.get("finish_reason")
     return {
@@ -143,7 +264,7 @@ def to_anthropic_response(payload: dict) -> dict:
         "role": "assistant",
         "model": payload.get("model") or "",
         "content": content,
-        "stop_reason": _STOP_REASON_MAP.get(fr, "end_turn"),
+        "stop_reason": "tool_use" if tool_calls else _STOP_REASON_MAP.get(fr, "end_turn"),
         "stop_sequence": None,
         "usage": {
             "input_tokens": int(usage.get("prompt_tokens", 0) or 0),
