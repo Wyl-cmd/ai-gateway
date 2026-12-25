@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "ai-gateway"
-version = "0.1.2"
+version = "0.1.3"
 description = "AI 路由一站式网关：统一入口 + 自动破甲 + 智能路由 + 多账号熔断"
 requires-python = ">=3.11"
 dependencies = [
@@ -41,8 +41,10 @@ where = ["src"]
 # 破甲模板必须打进包里 —— 不声明的话 pip install 之后
 # jailbreak/data/pliny/*.mkd 不会被复制，pliny_vendor 技术直接失效，
 # 而且症状很隐蔽：只表现为「破甲效果突然变差」，不报错。
+# sauce/*.txt（按模型家族 persona 覆盖）同理：templates.py 导入时就读取，
+# 漏了直接 FileNotFoundError，wheel 版启动即炸（2026-12-25 实测漏过）。
 [tool.setuptools.package-data]
-"gateway.jailbreak" = ["data/pliny/*.mkd"]
+"gateway.jailbreak" = ["data/pliny/*.mkd", "sauce/*.txt"]
 # schema.sql 必须打进包 —— storage/repo.py 靠它建表。漏了的症状：
 # 「记忆/产物库静默失效」，启动正常、破甲排序退化，不报错。
 "gateway.storage" = ["schema.sql"]

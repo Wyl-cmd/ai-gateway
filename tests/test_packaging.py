@@ -64,3 +64,14 @@ def test_pyinstaller_spec_收集全部包数据():
     spec = (ROOT / "packaging" / "ai-gateway.spec").read_text(encoding="utf-8")
     assert 'collect_data_files("gateway")' in spec
     assert "excludes" in spec
+
+
+def test_sauce_模板声明进包数据():
+    """sauce/*.txt 在 templates.py 导入时就被读取（sauce.py 的 _read）——
+    wheel 漏了它，装出来一 import 就 FileNotFoundError（2026-12-25 实测漏过）。"""
+    cfg = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
+    pd = cfg["tool"]["setuptools"]["package-data"]
+    pats = pd.get("gateway.jailbreak", [])
+    assert any("sauce" in p for p in pats), \
+        "jailbreak/sauce/*.txt 没声明进 package-data —— wheel 版会 import 失败"
+    assert any("data/pliny" in p for p in pats), "data/pliny/*.mkd 声明不能丢"
